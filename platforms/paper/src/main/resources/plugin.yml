@@ -1,0 +1,17 @@
+# gortex | https://g-world.fun
+name: G-Arena
+version: '${version}'
+main: xyz.gortex.gmcplugins.arena.paper.ArenaPlugin
+api-version: '1.16'
+author: gortex
+depend: [G-Core, G-Combat]
+commands:
+  garena:
+    description: Очередь и приглашения на дуэль
+    usage: /garena <join|leave|invite <игрок>|accept <игрок>|cancel|ffa>
+    permission: garena.play
+permissions:
+  garena.play:
+    default: false
+  garena.ffa:
+    default: false

@@ -1,0 +1,40 @@
+# gortex | https://g-world.fun
+enabled: false
+pvp-rules: ''
+rewards: ''
+queue-capacity: 32
+invitation-capacity: 32
+invitation-seconds: 30
+countdown-seconds: 4
+round-seconds: 180
+venue: {}
+ffa:
+  enabled: false
+  capacity: 16
+messages:
+  disabled: 'Арена отключена.'
+  player-only: 'Команда доступна игроку.'
+  join-denied: 'Вход в очередь недоступен.'
+  queued: 'Вы в очереди на дуэль.'
+  unqueued: 'Вы вышли из очереди.'
+  not-queued: 'Вы не в очереди и не в дуэли.'
+  invitation-unavailable: 'Игрок недоступен для приглашения.'
+  invitation-sent: 'Приглашение отправлено.'
+  invitation-received: '{player} приглашает на дуэль. /garena accept {player}'
+  invitation-cancelled: 'Приглашение отменено.'
+  invitation-missing: 'Активное приглашение не найдено.'
+  arena-busy: 'Площадка занята. Повторите принятие позже.'
+  ffa-denied: 'Вход в FFA недоступен.'
+  ffa-joined: 'Вы вошли в FFA.'
+  ffa-left: 'Вы вышли из FFA.'
+  ffa-exit-denied: 'Не удалось выйти из FFA.'
+  unsafe: 'Площадка или выход пока недоступны.'
+  transfer-denied: 'Телепортация на арену отменена.'
+  exit-denied: 'Не удалось вернуть вас. Обратитесь к оператору.'
+  countdown: 'Участники на площадке. Ожидайте начала дуэли.'
+  started: 'Дуэль началась.'
+  timeout: 'Время дуэли истекло.'
+  left: 'Участник покинул дуэль.'
+  defeat: 'Дуэль завершилась после смерти участника.'
+  winner: 'Вы победили в дуэли.'
+  shutdown: 'Арена закрыта.'
