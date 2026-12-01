@@ -8,6 +8,10 @@ invitation-seconds: 30
 countdown-seconds: 4
 round-seconds: 180
 venue: {}
+kit:
+  enabled: false
+  recovery-fallback: ''
+  slots: {}
 ffa:
   enabled: false
   capacity: 16
@@ -38,3 +42,6 @@ messages:
   defeat: 'Дуэль завершилась после смерти участника.'
   winner: 'Вы победили в дуэли.'
   shutdown: 'Арена закрыта.'
+  kit-denied: 'Не удалось подготовить временные комплекты.'
+  kit-command-denied: 'Во время дуэли с комплектом доступна только команда /garena leave.'
+  recovery-denied: 'Восстановление после дуэли ожидает безопасной точки. Обратитесь к оператору.'

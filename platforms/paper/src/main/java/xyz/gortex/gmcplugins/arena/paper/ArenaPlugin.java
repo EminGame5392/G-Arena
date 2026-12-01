@@ -38,6 +38,7 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
     private final Set<UUID> respawnAtExit = new HashSet<>();
     private ArenaVenue venue;
     private FfaArena ffa;
+    private ArenaGear gear;
     private DuelQueue queue;
     private DuelInvitations invitations;
     private long countdown;
@@ -45,6 +46,7 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
     private DuelRound round;
     private BukkitTask worker;
     private boolean announced;
+    private boolean starting;
 
     @Override
     public void onEnable() {
@@ -55,6 +57,15 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
             return;
         }
         saveDefaultConfig();
+        gear = new ArenaGear(this);
+        getServer().getPluginManager().registerEvents(gear, this);
+        getServer().getScheduler().runTask(this, () -> getServer().getOnlinePlayers().forEach(gear::recover));
+        try {
+            gear.configure(getConfig());
+        } catch (IllegalArgumentException invalid) {
+            getLogger().severe(invalid.getMessage());
+            return;
+        }
         if (!getConfig().getBoolean("enabled")) {
             getLogger().info("Площадка отключена в config.yml.");
             return;
@@ -188,7 +199,7 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
             } else {
                 send(player, "invitation-unavailable", "Игрок недоступен для приглашения.");
             }
-        } else if (round != null || !queue.headPair().isEmpty()) {
+        } else if (starting || round != null || !queue.headPair().isEmpty()) {
             send(player, "arena-busy", "Площадка занята. Повторите принятие позже.");
         } else if (invitations.accept(playerId, opponentId, now)) {
             startRound(opponent, player);
@@ -237,6 +248,15 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
     }
 
     private void startRound(Player first, Player second) {
+        starting = true;
+        try {
+            startPreparedRound(first, second);
+        } finally {
+            starting = false;
+        }
+    }
+
+    private void startPreparedRound(Player first, Player second) {
         if (!venue.playable()) {
             send(first, "unsafe", "Площадка или выход пока недоступны.");
             send(second, "unsafe", "Площадка или выход пока недоступны.");
@@ -244,6 +264,19 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
         }
         Location firstOrigin = first.getLocation();
         Location secondOrigin = second.getLocation();
+        String firstSnapshot = null;
+        String secondSnapshot = null;
+        if (gear.enabled()) {
+            try {
+                firstSnapshot = gear.prepare(first);
+                secondSnapshot = gear.prepare(second);
+            } catch (RuntimeException failed) {
+                getLogger().warning("Не удалось подготовить снимки дуэли (" + failed.getClass().getSimpleName() + ").");
+                send(first, "kit-denied", "Не удалось подготовить временные комплекты.");
+                send(second, "kit-denied", "Не удалось подготовить временные комплекты.");
+                return;
+            }
+        }
         boolean firstMoved = first.teleport(venue.first.clone(), TeleportCause.COMMAND);
         boolean secondMoved = firstMoved && venue.contains(first.getLocation())
                 && second.teleport(venue.second.clone(), TeleportCause.COMMAND);
@@ -259,12 +292,36 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
             send(second, "transfer-denied", "Телепортация на арену отменена.");
             return;
         }
+        if (gear.enabled() && !equipPair(first, firstSnapshot, second, secondSnapshot)) {
+            restorePosition(first, firstOrigin);
+            restorePosition(second, secondOrigin);
+            send(first, "kit-denied", "Не удалось подготовить временные комплекты.");
+            send(second, "kit-denied", "Не удалось подготовить временные комплекты.");
+            return;
+        }
         round = new DuelRound(first.getUniqueId(), second.getUniqueId(), System.nanoTime(), countdown, timeLimit);
         announced = false;
         sendBoth("countdown", "Участники на площадке. Ожидайте начала дуэли.");
     }
 
+    private boolean equipPair(Player first, String firstSnapshot, Player second, String secondSnapshot) {
+        try {
+            return gear.equip(first, firstSnapshot) && gear.equip(second, secondSnapshot)
+                    && first.isOnline() && second.isOnline()
+                    && venue.contains(first.getLocation()) && venue.contains(second.getLocation());
+        } catch (RuntimeException failed) {
+            getLogger().warning("Не удалось выдать комплекты дуэли (" + failed.getClass().getSimpleName() + ").");
+            return false;
+        }
+    }
+
     private void restorePosition(Player player, Location origin) {
+        if (gear.pending(player)) {
+            if (player.isOnline() && !player.isDead()) {
+                gear.recover(player);
+            }
+            return;
+        }
         if (player.isOnline() && !player.isDead() && ArenaZone.safe(origin)
                 && !venue.contains(origin) && player.teleport(origin.clone(), TeleportCause.PLUGIN)
                 && !venue.contains(player.getLocation())) {
@@ -345,7 +402,7 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void reconnect(PlayerJoinEvent event) {
         Player player = event.getPlayer();
-        if (!participates(player.getUniqueId()) && venue.contains(player.getLocation())) {
+        if (!gear.pending(player) && !participates(player.getUniqueId()) && venue.contains(player.getLocation())) {
             exitVenue(player);
         }
     }
@@ -382,8 +439,12 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
         if (id.equals(winner)) {
             send(player, "winner", "Вы победили в дуэли.");
         }
-        if (!player.isDead() && !(skipLoserTransfer && id.equals(loser)) && venue.contains(player.getLocation())) {
-            exitVenue(player);
+        if (!player.isDead() && !(skipLoserTransfer && id.equals(loser))) {
+            if (gear.pending(player)) {
+                gear.recover(player);
+            } else if (venue.contains(player.getLocation())) {
+                exitVenue(player);
+            }
         }
     }
 
@@ -392,7 +453,16 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
     }
 
     private boolean eligible(Player player) {
-        return player != null && player.isOnline() && !player.isDead() && player.hasPermission("garena.play");
+        return player != null && player.isOnline() && !player.isDead() && player.hasPermission("garena.play")
+                && !gear.pending(player);
+    }
+
+    Location duelExit() {
+        return venue == null ? null : venue.exit;
+    }
+
+    boolean outsidePlayAreas(Location position) {
+        return (venue == null || !venue.contains(position)) && (ffa == null || !ffa.contains(position));
     }
 
     private void sendBoth(String key, String fallback) {
