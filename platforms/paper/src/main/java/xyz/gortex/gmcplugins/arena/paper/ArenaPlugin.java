@@ -21,6 +21,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
@@ -241,18 +242,18 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
             send(second, "unsafe", "Площадка или выход пока недоступны.");
             return;
         }
-        Location origin = first.getLocation();
-        // Причина COMMAND сохраняет боевой запрет G-Combat при входе.
-        if (!first.teleport(venue.first.clone(), TeleportCause.COMMAND)) {
-            send(first, "transfer-denied", "Телепортация на арену отменена.");
-            send(second, "transfer-denied", "Телепортация на арену отменена.");
-            return;
-        }
-        if (!second.teleport(venue.second.clone(), TeleportCause.COMMAND)) {
-            Location fallback = ArenaZone.safe(origin) ? origin : venue.exit;
-            if (!first.teleport(fallback.clone(), TeleportCause.PLUGIN)) {
-                send(first, "exit-denied", "Не удалось вернуть вас. Обратитесь к оператору.");
-                getLogger().warning("Возврат отменён после неудачного старта дуэли: " + first.getUniqueId());
+        Location firstOrigin = first.getLocation();
+        Location secondOrigin = second.getLocation();
+        boolean firstMoved = first.teleport(venue.first.clone(), TeleportCause.COMMAND);
+        boolean secondMoved = firstMoved && venue.contains(first.getLocation())
+                && second.teleport(venue.second.clone(), TeleportCause.COMMAND);
+        if (!secondMoved || !eligible(first) || !eligible(second)
+                || !venue.contains(first.getLocation()) || !venue.contains(second.getLocation())) {
+            if (firstMoved) {
+                restorePosition(first, firstOrigin);
+            }
+            if (secondMoved) {
+                restorePosition(second, secondOrigin);
             }
             send(first, "transfer-denied", "Телепортация на арену отменена.");
             send(second, "transfer-denied", "Телепортация на арену отменена.");
@@ -261,6 +262,25 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
         round = new DuelRound(first.getUniqueId(), second.getUniqueId(), System.nanoTime(), countdown, timeLimit);
         announced = false;
         sendBoth("countdown", "Участники на площадке. Ожидайте начала дуэли.");
+    }
+
+    private void restorePosition(Player player, Location origin) {
+        if (player.isOnline() && !player.isDead() && ArenaZone.safe(origin)
+                && !venue.contains(origin) && player.teleport(origin.clone(), TeleportCause.PLUGIN)
+                && !venue.contains(player.getLocation())) {
+            return;
+        }
+        if (player.isOnline() && !player.isDead()) {
+            exitVenue(player);
+        }
+    }
+
+    private void exitVenue(Player player) {
+        if (!ArenaZone.safe(venue.exit) || !player.teleport(venue.exit.clone(), TeleportCause.PLUGIN)
+                || venue.contains(player.getLocation())) {
+            send(player, "exit-denied", "Не удалось вернуть вас. Обратитесь к оператору.");
+            getLogger().warning("Не удалось вывести с площадки игрока " + player.getUniqueId());
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -323,6 +343,14 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
+    public void reconnect(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        if (!participates(player.getUniqueId()) && venue.contains(player.getLocation())) {
+            exitVenue(player);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
     public void quit(PlayerQuitEvent event) {
         UUID id = event.getPlayer().getUniqueId();
         queue.leave(id);
@@ -354,9 +382,8 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
         if (id.equals(winner)) {
             send(player, "winner", "Вы победили в дуэли.");
         }
-        if (!player.isDead() && !(skipLoserTransfer && id.equals(loser)) && venue.contains(player.getLocation())
-                && (!ArenaZone.safe(venue.exit) || !player.teleport(venue.exit.clone(), TeleportCause.PLUGIN))) {
-            send(player, "exit-denied", "Не удалось вернуть вас. Обратитесь к оператору.");
+        if (!player.isDead() && !(skipLoserTransfer && id.equals(loser)) && venue.contains(player.getLocation())) {
+            exitVenue(player);
         }
     }
 
