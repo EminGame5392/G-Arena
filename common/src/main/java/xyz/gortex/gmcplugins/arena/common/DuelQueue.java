@@ -37,6 +37,10 @@ public final class DuelQueue {
         return waiting.contains(player);
     }
 
+    public List<UUID> snapshot() {
+        return Collections.unmodifiableList(new java.util.ArrayList<>(waiting));
+    }
+
     public List<UUID> headPair() {
         if (waiting.size() < 2) {
             return Collections.emptyList();

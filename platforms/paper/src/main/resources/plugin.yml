@@ -10,8 +10,17 @@ commands:
     description: Очередь и приглашения на дуэль
     usage: /garena <join|leave|invite <игрок>|accept <игрок>|cancel|ffa>
     permission: garena.play
+  garenaadmin:
+    description: Просмотр, отмена и настройка площадки
+    usage: /garenaadmin <status|cancel|setup>
 permissions:
   garena.play:
     default: false
   garena.ffa:
     default: false
+  garena.view:
+    default: op
+  garena.setup:
+    default: op
+  garena.cancel-match:
+    default: op

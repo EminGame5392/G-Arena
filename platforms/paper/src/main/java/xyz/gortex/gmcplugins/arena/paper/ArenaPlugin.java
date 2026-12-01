@@ -4,6 +4,7 @@
 
 package xyz.gortex.gmcplugins.arena.paper;
 
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -28,7 +29,9 @@ import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.scheduler.BukkitTask;
+import xyz.gortex.gmcplugins.arena.api.ArenaService;
 import xyz.gortex.gmcplugins.arena.common.DuelQueue;
 import xyz.gortex.gmcplugins.arena.common.DuelInvitations;
 import xyz.gortex.gmcplugins.arena.common.DuelRound;
@@ -57,6 +60,10 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
             return;
         }
         saveDefaultConfig();
+        ArenaSetup setup = new ArenaSetup(this);
+        getCommand("garenaadmin").setExecutor(setup);
+        getServer().getPluginManager().registerEvents(setup, this);
+        getServer().getServicesManager().register(ArenaService.class, this::snapshot, this, ServicePriority.Normal);
         gear = new ArenaGear(this);
         getServer().getPluginManager().registerEvents(gear, this);
         getServer().getScheduler().runTask(this, () -> getServer().getOnlinePlayers().forEach(gear::recover));
@@ -75,7 +82,7 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
                     || !"none".equals(getConfig().getString("rewards"))) {
                 throw new IllegalArgumentException("Для первого режима явно укажите pvp-rules: existing-server и rewards: none.");
             }
-            ArenaVenue configured = ArenaVenue.read(getServer(), getConfig());
+            ArenaVenue configured = ArenaSetup.read(this);
             queue = new DuelQueue(integer("queue-capacity", 2, 1024));
             invitations = new DuelInvitations(integer("invitation-capacity", 1, 1024),
                     TimeUnit.SECONDS.toNanos(integer("invitation-seconds", 1, 300)));
@@ -461,6 +468,39 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
         return venue == null ? null : venue.exit;
     }
 
+    private ArenaService.Snapshot snapshot() {
+        if (!getServer().isPrimaryThread()) {
+            throw new IllegalStateException("Снимок G-Arena доступен в игровом потоке.");
+        }
+        ArenaService.Phase phase = venue == null ? ArenaService.Phase.DISABLED : ArenaService.Phase.WAITING;
+        ArenaService.Match match = null;
+        if (round != null) {
+            phase = round.started(System.nanoTime()) ? ArenaService.Phase.ACTIVE : ArenaService.Phase.COUNTDOWN;
+            match = new ArenaService.Match(round.id(), round.first(), round.second());
+        }
+        return new ArenaService.Snapshot(phase, queue == null ? Collections.emptyList() : queue.snapshot(),
+                ffa == null ? Collections.emptyList() : ffa.members(), match);
+    }
+
+    void report(CommandSender sender) {
+        ArenaService.Snapshot state = snapshot();
+        String format = getConfig().getString("messages.admin-status",
+                "Состояние: {phase}. Очередь: {queue}. FFA: {ffa}. Матч: {match}.");
+        sender.sendMessage(format.replace("{phase}", state.phase().name())
+                .replace("{queue}", Integer.toString(state.queue().size()))
+                .replace("{ffa}", Integer.toString(state.ffa().size()))
+                .replace("{match}", state.match().map(match -> match.id().toString()).orElse("—")));
+    }
+
+    void cancelMatch(CommandSender sender) {
+        if (round == null) {
+            send(sender, "admin-no-match", "Нет активной дуэли.");
+            return;
+        }
+        finish(null, "admin-match-cancelled", "Дуэль отменена оператором.", false);
+        send(sender, "admin-match-cancelled", "Дуэль отменена оператором.");
+    }
+
     boolean outsidePlayAreas(Location position) {
         return (venue == null || !venue.contains(position)) && (ffa == null || !ffa.contains(position));
     }
@@ -470,11 +510,11 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
         send(getServer().getPlayer(round.second()), key, fallback);
     }
 
-    private void send(CommandSender recipient, String key, String fallback) {
+    void send(CommandSender recipient, String key, String fallback) {
         send(recipient, key, fallback, null);
     }
 
-    private void send(CommandSender recipient, String key, String fallback, String player) {
+    void send(CommandSender recipient, String key, String fallback, String player) {
         if (recipient != null) {
             String configured = getConfig().getString("messages." + key);
             String message = configured == null ? fallback : configured;
@@ -502,5 +542,6 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
             ffa.close();
         }
         respawnAtExit.clear();
+        getServer().getServicesManager().unregisterAll(this);
     }
 }

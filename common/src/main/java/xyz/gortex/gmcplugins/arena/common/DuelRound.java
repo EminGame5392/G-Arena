@@ -7,6 +7,7 @@ package xyz.gortex.gmcplugins.arena.common;
 import java.util.UUID;
 
 public final class DuelRound {
+    private final UUID id = UUID.randomUUID();
     private final UUID first;
     private final UUID second;
     private final long start;
@@ -25,6 +26,7 @@ public final class DuelRound {
 
     public UUID first() { return first; }
     public UUID second() { return second; }
+    public UUID id() { return id; }
 
     public boolean has(UUID player) {
         return first.equals(player) || second.equals(player);

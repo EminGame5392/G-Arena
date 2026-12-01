@@ -47,6 +47,10 @@ final class FfaArena implements Listener {
         return zone.contains(point);
     }
 
+    Set<UUID> members() {
+        return members;
+    }
+
     boolean join(Player player) {
         UUID id = player.getUniqueId();
         if (has(id) || members.size() >= capacity || !zone.world.getPVP()
