@@ -12,6 +12,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -134,11 +135,11 @@ final class ArenaGear implements Listener {
         }
         try {
             ArenaSnapshot snapshot = ArenaSnapshot.decode(encoded, player.getInventory().getSize());
-            if (!snapshot.restore(player)) {
-                return false;
-            }
             Location original = snapshot.originalPosition(plugin.getServer());
             if (!move(player, original) && !moveToFallback(player)) {
+                return false;
+            }
+            if (!snapshot.restore(player)) {
                 return false;
             }
             player.getPersistentDataContainer().remove(snapshotKey);
@@ -215,9 +216,9 @@ final class ArenaGear implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void death(PlayerDeathEvent event) {
-        if (pending(event.getEntity())) {
+        if ((!(event instanceof Cancellable) || !((Cancellable) event).isCancelled()) && pending(event.getEntity())) {
             event.getDrops().clear();
             event.setKeepInventory(true);
             event.setKeepLevel(true);

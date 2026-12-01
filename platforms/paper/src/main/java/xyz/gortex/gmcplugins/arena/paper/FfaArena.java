@@ -12,6 +12,7 @@ import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -61,7 +62,8 @@ final class FfaArena implements Listener {
         // Резерв виден обработчику телепортации до попытки входа.
         members.add(id);
         boolean moved = player.teleport(spawn.clone(), TeleportCause.COMMAND);
-        if (!moved || !zone.contains(player.getLocation())) {
+        Location actual = player.getLocation();
+        if (!moved || !zone.contains(actual) || !ArenaZone.sameBlock(spawn, actual) || !ArenaZone.safe(actual)) {
             members.remove(id);
             if (moved && ArenaZone.safe(origin) && !player.teleport(origin, TeleportCause.PLUGIN)) {
                 plugin.getLogger().warning("Не удалось вернуть игрока после перенаправления входа FFA: " + id);
@@ -135,6 +137,9 @@ final class FfaArena implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void death(PlayerDeathEvent event) {
+        if (event instanceof Cancellable && ((Cancellable) event).isCancelled()) {
+            return;
+        }
         UUID id = event.getEntity().getUniqueId();
         if (members.remove(id)) {
             respawnAtExit.add(id);

@@ -17,6 +17,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -138,7 +139,7 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
         UUID id = player.getUniqueId();
         switch (action) {
             case "join":
-                if (player.isDead() || participates(id) || inFfa(id)
+                if (!eligible(player) || participates(id) || inFfa(id)
                         || invitations.has(id, System.nanoTime()) || !queue.join(id)) {
                     send(player, "join-denied", "Вход в очередь недоступен.");
                 } else {
@@ -228,7 +229,9 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
     private void tick() {
         long now = System.nanoTime();
         if (round != null) {
-            if (round.expired(now)) {
+            if (!announced && (!readyForCountdown(round.first()) || !readyForCountdown(round.second()))) {
+                finish(null, "countdown-aborted", "Дуэль отменена: участник больше не готов к старту.", false);
+            } else if (round.expired(now)) {
                 finish(null, "timeout", "Время дуэли истекло.", false);
             } else if (!announced && round.started(now)) {
                 announced = true;
@@ -252,6 +255,12 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
             return;
         }
         startRound(first, second);
+    }
+
+    private boolean readyForCountdown(UUID id) {
+        Player player = getServer().getPlayer(id);
+        return player != null && player.isOnline() && !player.isDead() && player.hasPermission("garena.play")
+                && venue.contains(player.getLocation()) && venue.zone.world.getPVP();
     }
 
     private void startRound(Player first, Player second) {
@@ -284,15 +293,13 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
                 return;
             }
         }
-        boolean firstMoved = first.teleport(venue.first.clone(), TeleportCause.COMMAND);
-        boolean secondMoved = firstMoved && venue.contains(first.getLocation())
-                && second.teleport(venue.second.clone(), TeleportCause.COMMAND);
-        if (!secondMoved || !eligible(first) || !eligible(second)
-                || !venue.contains(first.getLocation()) || !venue.contains(second.getLocation())) {
-            if (firstMoved) {
+        if (!moveToStart(first, venue.first) || !moveToStart(second, venue.second)
+                || !eligible(first) || !eligible(second)
+                || !arrived(first, venue.first) || !arrived(second, venue.second)) {
+            if (!firstOrigin.equals(first.getLocation())) {
                 restorePosition(first, firstOrigin);
             }
-            if (secondMoved) {
+            if (!secondOrigin.equals(second.getLocation())) {
                 restorePosition(second, secondOrigin);
             }
             send(first, "transfer-denied", "Телепортация на арену отменена.");
@@ -309,6 +316,22 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
         round = new DuelRound(first.getUniqueId(), second.getUniqueId(), System.nanoTime(), countdown, timeLimit);
         announced = false;
         sendBoth("countdown", "Участники на площадке. Ожидайте начала дуэли.");
+    }
+
+    private boolean moveToStart(Player player, Location destination) {
+        try {
+            Location target = destination.clone();
+            return player.teleport(target, TeleportCause.COMMAND) && arrived(player, destination);
+        } catch (RuntimeException failed) {
+            getLogger().warning("Ошибка перехода в дуэль для игрока " + player.getUniqueId()
+                    + " (" + failed.getClass().getSimpleName() + ").");
+            return false;
+        }
+    }
+
+    private boolean arrived(Player player, Location destination) {
+        Location actual = player.getLocation();
+        return venue.contains(actual) && ArenaZone.sameBlock(destination, actual) && ArenaZone.safe(actual);
     }
 
     private boolean equipPair(Player first, String firstSnapshot, Player second, String secondSnapshot) {
@@ -359,7 +382,7 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
         UUID target = event.getEntity().getUniqueId();
         UUID own = ((Player) source).getUniqueId();
         if ((participates(target) || participates(own))
-                && (!own.equals(round.opponent(target)) || !round.started(System.nanoTime()))) {
+                && (!own.equals(round.opponent(target)) || !announced)) {
             event.setCancelled(true);
         }
     }
@@ -382,9 +405,10 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
     public void teleported(PlayerTeleportEvent event) {
         UUID id = event.getPlayer().getUniqueId();
         if (participates(id) && !venue.contains(event.getTo())) {
+            DuelRound expected = round;
             getServer().getScheduler().runTask(this, () -> {
                 Player player = getServer().getPlayer(id);
-                if (participates(id) && player != null && !venue.contains(player.getLocation())) {
+                if (round == expected && player != null && !venue.contains(player.getLocation())) {
                     finish(id, "left", "Участник покинул дуэль.", false);
                 }
             });
@@ -393,6 +417,9 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void death(PlayerDeathEvent event) {
+        if (event instanceof Cancellable && ((Cancellable) event).isCancelled()) {
+            return;
+        }
         UUID id = event.getEntity().getUniqueId();
         if (participates(id)) {
             finish(id, "defeat", "Дуэль завершилась после смерти участника.", true);
@@ -475,7 +502,7 @@ public final class ArenaPlugin extends JavaPlugin implements Listener {
         ArenaService.Phase phase = venue == null ? ArenaService.Phase.DISABLED : ArenaService.Phase.WAITING;
         ArenaService.Match match = null;
         if (round != null) {
-            phase = round.started(System.nanoTime()) ? ArenaService.Phase.ACTIVE : ArenaService.Phase.COUNTDOWN;
+            phase = announced ? ArenaService.Phase.ACTIVE : ArenaService.Phase.COUNTDOWN;
             match = new ArenaService.Match(round.id(), round.first(), round.second());
         }
         return new ArenaService.Snapshot(phase, queue == null ? Collections.emptyList() : queue.snapshot(),

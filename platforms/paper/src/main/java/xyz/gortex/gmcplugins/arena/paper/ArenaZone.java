@@ -61,6 +61,12 @@ final class ArenaZone {
                 && location.getBlock().getType().isAir() && location.clone().add(0, 1, 0).getBlock().getType().isAir();
     }
 
+    static boolean sameBlock(Location first, Location second) {
+        return first.getWorld() != null && first.getWorld().equals(second.getWorld())
+                && first.getBlockX() == second.getBlockX() && first.getBlockY() == second.getBlockY()
+                && first.getBlockZ() == second.getBlockZ();
+    }
+
     static Location point(ConfigurationSection config, String key, World world) {
         double x = coordinate(config, key + ".x", -29_999_984, 29_999_984);
         double y = coordinate(config, key + ".y", 1, world.getMaxHeight() - 1);
