@@ -5,6 +5,7 @@
 package xyz.gortex.gmcplugins.arena.paper;
 
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
@@ -57,7 +58,9 @@ final class ArenaZone {
                 || !targetWorld.getWorldBorder().isInside(location) || y < 1 || y + 1 >= targetWorld.getMaxHeight()) {
             return false;
         }
-        return location.clone().add(0, -1, 0).getBlock().getType().isSolid()
+        Material floor = location.clone().add(0, -1, 0).getBlock().getType();
+        return floor.isSolid() && floor != Material.MAGMA_BLOCK && floor != Material.CACTUS
+                && floor != Material.CAMPFIRE && floor != Material.SOUL_CAMPFIRE
                 && location.getBlock().getType().isAir() && location.clone().add(0, 1, 0).getBlock().getType().isAir();
     }
 
